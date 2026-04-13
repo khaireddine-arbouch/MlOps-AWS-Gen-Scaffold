@@ -1,6 +1,9 @@
 ARG VARIANT=3.11-bookworm
 FROM mcr.microsoft.com/devcontainers/python:${VARIANT}
 
+# Base image runs as non-root vscode; apt and system installs need root.
+USER root
+
 # Install AWS CLI v2 and basic tools
 RUN apt-get update && apt-get install -y \
     curl \
@@ -10,7 +13,9 @@ RUN apt-get update && apt-get install -y \
     less \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "/tmp/awscliv2.zip" \
+RUN ARCH="$(uname -m)" \
+    && case "$ARCH" in x86_64) AWS_ARCH=x86_64 ;; aarch64|arm64) AWS_ARCH=aarch64 ;; *) echo "Unsupported arch: $ARCH" >&2; exit 1 ;; esac \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}.zip" -o /tmp/awscliv2.zip \
     && unzip /tmp/awscliv2.zip -d /tmp \
     && /tmp/aws/install \
     && rm -rf /tmp/aws /tmp/awscliv2.zip
@@ -30,6 +35,8 @@ RUN printf '%s\n' \
     > /usr/local/bin/ensure-aws-config \
     && chmod 755 /usr/local/bin/ensure-aws-config
 
-# Install project dependencies if present
+# Install project dependencies (requirements.txt must exist in build context; see repo root)
 COPY requirements.txt /tmp/requirements.txt
-RUN if [ -f /tmp/requirements.txt ]; then pip install --no-cache-dir -r /tmp/requirements.txt; fi
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+
+USER vscode
